@@ -65,12 +65,49 @@
   }
 
   // ---------- paragraph translation ----------
+  // The translation block is inserted as a sibling of the paragraph. On sites whose
+  // article body is a CSS grid or uses per-paragraph margins/max-width (e.g. Rest of
+  // World), the site's paragraph styles don't apply to our div, so it lands in the
+  // wrong grid column or spans the full container. Line it up with the paragraph.
+  function alignTranslation(tr) {
+    const p = tr.previousElementSibling;
+    if (!p || tr.hidden) return;
+    const s = tr.style;
+    ['grid-column-start', 'grid-column-end', 'margin-left', 'width', 'max-width', 'box-sizing'].forEach((k) =>
+      s.removeProperty(k)
+    );
+    const pcs = getComputedStyle(p);
+    const parentDisplay = p.parentElement ? getComputedStyle(p.parentElement).display : '';
+    if (parentDisplay.includes('grid')) {
+      s.setProperty('grid-column-start', pcs.gridColumnStart, 'important');
+      s.setProperty('grid-column-end', pcs.gridColumnEnd, 'important');
+    }
+    const pr = p.getBoundingClientRect();
+    const tr0 = tr.getBoundingClientRect();
+    if (!pr.width || !tr0.width) return;
+    if (Math.abs(pr.left - tr0.left) > 1) {
+      s.setProperty('margin-left', `${pr.left - tr0.left}px`, 'important');
+    }
+    if (Math.abs(pr.width - tr0.width) > 1) {
+      s.setProperty('box-sizing', 'border-box', 'important');
+      s.setProperty('width', `${pr.width}px`, 'important');
+      s.setProperty('max-width', `${pr.width}px`, 'important');
+    }
+  }
+
+  let alignTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(alignTimer);
+    alignTimer = setTimeout(() => document.querySelectorAll('.rp-tr').forEach(alignTranslation), 150);
+  });
+
   async function showTranslation(p) {
     let tr = p.nextElementSibling;
     if (tr && tr.classList.contains('rp-tr')) {
       if (tr.classList.contains('rp-err')) tr.remove();
       else {
         tr.hidden = false;
+        alignTranslation(tr);
         return;
       }
     }
@@ -78,6 +115,7 @@
     tr.className = 'rp-tr rp-loading';
     tr.textContent = '翻译中…';
     p.after(tr);
+    alignTranslation(tr);
     const res = await send({ type: 'translate', text: p.innerText.trim(), prev: prevParagraphText(p), title: document.title });
     tr.classList.remove('rp-loading');
     if (res.ok) tr.textContent = res.text;
@@ -85,6 +123,7 @@
       tr.classList.add('rp-err');
       tr.textContent = '⚠ ' + res.error + '（再点一次“译”重试）';
     }
+    alignTranslation(tr);
   }
 
   function toggleTranslation(p) {
